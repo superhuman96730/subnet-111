@@ -31,13 +31,13 @@ const validate = () => {
   let isValid = true;
   let message = {};
 
-  // Validate Apify token for place search
-  if (!process.env.APIFY_TOKEN) {
-    logger.error(`APIFY_TOKEN not configured`);
+  // Validate Apify token for place search or Playwright fallback
+  if (!process.env.APIFY_TOKEN && process.env.USE_PLAYWRIGHT !== 'true') {
+    logger.error(`APIFY_TOKEN not configured and USE_PLAYWRIGHT not enabled`);
     isValid = false;
     message = {
       error: 'Configuration error',
-      message: 'APIFY_TOKEN not configured'
+      message: 'APIFY_TOKEN not configured (or enable USE_PLAYWRIGHT=true)'
     }
   }
 

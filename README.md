@@ -175,7 +175,7 @@ nano node/.env
 **Required Configuration:**
 - Root `.env`: Contains general project settings. No editing required
 - Node `.env`: Contains Node.js application settings.
-- Required for miners: `APIFY_TOKEN`, `GRAVITY_API_TOKEN`,
+- Required for miners: `APIFY_TOKEN` or enable Playwright via `USE_PLAYWRIGHT=true` with `CHROME_COOKIES_PATH` to supply login cookies.
 - Required for validators: `DESEARCH_API_TOKEN`, `CHUTES_API_TOKEN` and `PLATFORM_TOKEN` (ask from subnet owner team)
 
 #### APIFY Token Setup
@@ -188,6 +188,26 @@ nano node/.env
    ```bash
    APIFY_TOKEN=your_apify_token_here
    ```
+
+Alternative: Use Playwright + Chrome cookies (no Apify costs)
+
+1. Export Chrome cookies (e.g., via an extension) to a JSON file compatible with Playwright cookie format.
+2. In your `node/.env` set:
+   ```bash
+   USE_PLAYWRIGHT=true
+   CHROME_COOKIES_PATH=C:/path/to/chrome_cookies.json
+   GRAVITY_TWEET_LIMIT=100
+   ```
+
+Helper: convert exported Chrome cookies to Playwright format
+
+1. If your browser extension exports cookies in a slightly different schema, use the included helper to normalize them:
+
+```bash
+node node/scripts/convert_cookies_to_playwright.js chrome_export.json chrome_cookies_playwright.json
+```
+
+2. Then set `CHROME_COOKIES_PATH` to the generated `chrome_cookies_playwright.json`.
 
 #### Chutes API Token Setup (Validators Only)
 

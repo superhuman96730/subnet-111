@@ -26,9 +26,9 @@ function parseApifyResponse(items) {
  * @returns {Promise<Array>} Array of tweets from Desearch API with retry logic
  */
 const getTweetsFromApify = async (tweetIds) => {
-  // Check if API token is configured
-  if (!process.env.APIFY_TOKEN) {
-    throw new Error('APIFY_TOKEN not configured');
+  // Require either APIFY_TOKEN or Playwright mode
+  if (!process.env.APIFY_TOKEN && process.env.USE_PLAYWRIGHT !== 'true') {
+    throw new Error('APIFY_TOKEN not configured (or enable USE_PLAYWRIGHT=true)');
   }
 
   const items = await retryable(async () => {

@@ -51,11 +51,11 @@ const validate = ({ typeId, metadata, timeout }) => {
     isValid = false;
     message.error = 'timeout is required';
     message.message = 'Please provide a valid timeout';
-  } else if (!process.env.APIFY_TOKEN) {
-    logger.error(`[Miner] Error: APIFY_TOKEN not configured`);
+  } else if (!process.env.APIFY_TOKEN && process.env.USE_PLAYWRIGHT !== 'true') {
+    logger.error(`[Miner] Error: APIFY_TOKEN not configured and USE_PLAYWRIGHT not enabled`);
     isValid = false;
     message.error = 'Configuration error';
-    message.message = 'APIFY_TOKEN not configured';
+    message.message = 'APIFY_TOKEN not configured (or enable USE_PLAYWRIGHT=true)';
   }
 
   return { isValid, message };

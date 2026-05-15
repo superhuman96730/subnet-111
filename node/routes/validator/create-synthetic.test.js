@@ -95,6 +95,13 @@ describe('routes/validator/create-synthetic.js', () => {
         }
       });
     });
+
+    test('should validate when USE_PLAYWRIGHT is enabled and APIFY_TOKEN missing', () => {
+      delete process.env.APIFY_TOKEN;
+      process.env.USE_PLAYWRIGHT = 'true';
+      const result = createSyntheticRoute.validate();
+      expect(result).toEqual({ isValid: true, message: {} });
+    });
   });
 
   describe('.execute()', () => {
@@ -104,6 +111,23 @@ describe('routes/validator/create-synthetic.js', () => {
       expect(responseService.internalServerError).toHaveBeenCalledWith(response, {
         error: 'Configuration error',
         message: 'APIFY_TOKEN not configured'
+      });
+    });
+
+    test('should execute successfully when USE_PLAYWRIGHT is enabled and APIFY_TOKEN missing', async () => {
+      delete process.env.APIFY_TOKEN;
+      process.env.USE_PLAYWRIGHT = 'true';
+      await createSyntheticRoute.execute(request, response);
+      expect(responseService.success).toHaveBeenCalledWith(response, {
+        status: 'success',
+        task: {
+          typeId: 'google-maps-reviews',
+          typeName: 'Google Maps Reviews',
+          metadata,
+          timeout,
+          timestamp,
+          totalTime: 0,
+        },
       });
     });
 

@@ -28,6 +28,27 @@ describe('#utils/validator/types/x-tweets/score/get-tweets-from-apify.js', () =>
     await expect(getTweetsFromApify(['123'])).rejects.toThrow('APIFY_TOKEN not configured');
   });
 
+  test('should work when USE_PLAYWRIGHT enabled and APIFY_TOKEN missing (apify mocked)', async () => {
+    delete process.env.APIFY_TOKEN;
+    process.env.USE_PLAYWRIGHT = 'true';
+
+    const mockApifyResponse = [
+      {
+        id: '123',
+        text: 'Test tweet',
+        createdAt: '2024-01-01',
+        author: { id: '456', userName: 'testuser' },
+        entities: { hashtags: [{ text: 'test' }] }
+      }
+    ];
+
+    apify.runActorAndGetResults.mockResolvedValue(mockApifyResponse);
+    retryable.mockImplementation(async (function_) => function_());
+
+    const result = await getTweetsFromApify(['123']);
+    expect(result[0].id).toBe('123');
+  });
+
   test('should fetch tweets successfully', async () => {
     process.env.APIFY_TOKEN = 'test-token';
 

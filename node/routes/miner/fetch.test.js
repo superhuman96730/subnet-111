@@ -189,6 +189,22 @@ describe('routes/miner/fetch.js', () => {
       expect(logger.error).toHaveBeenCalledWith('[Miner] Error: APIFY_TOKEN not configured');
     });
 
+    test('should return valid when APIFY_TOKEN missing but USE_PLAYWRIGHT enabled', () => {
+      delete process.env.APIFY_TOKEN;
+      process.env.USE_PLAYWRIGHT = 'true';
+
+      const parameters = {
+        typeId: 'google-maps-reviews',
+        metadata: { dataId: 'test' },
+        timeout: 30
+      };
+
+      const result = fetchRoute.validate(parameters);
+
+      expect(result.isValid).toBe(true);
+      expect(result.message).toEqual({});
+    });
+
     test('should return invalid when APIFY_TOKEN is empty string', () => {
       process.env.APIFY_TOKEN = '';
 
@@ -365,6 +381,17 @@ describe('routes/miner/fetch.js', () => {
         message: 'APIFY_TOKEN not configured'
       });
       expect(mockType.fetch).not.toHaveBeenCalled();
+    });
+
+    test('should execute successfully when APIFY_TOKEN missing but USE_PLAYWRIGHT enabled', async () => {
+      delete process.env.APIFY_TOKEN;
+      process.env.USE_PLAYWRIGHT = 'true';
+
+      await fetchRoute.execute(request, response);
+
+      expect(Types.getTypeById).toHaveBeenCalledWith('google-maps-reviews');
+      expect(mockType.fetch).toHaveBeenCalled();
+      expect(responseService.success).toHaveBeenCalledWith(response, expect.objectContaining({ status: 'success' }));
     });
 
     test('should return internal server error when type.fetch throws an error', async () => {

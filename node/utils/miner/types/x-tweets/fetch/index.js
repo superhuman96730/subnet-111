@@ -2,6 +2,7 @@ import logger from '#modules/logger/index.js';
 import config from '#config';
 import retryable from '#modules/retryable/index.js';
 import retryFetch from '#modules/retry-fetch/index.js';
+import fs from 'fs';
 
 /**
  * Parse Gravity API response to extract required tweet fields
@@ -84,9 +85,9 @@ function parseGravityResponse(data) {
  */
 const fetchTweets = async ({ keyword }) => {
   try {
-    // Check for required environment variables
-    if (!process.env.GRAVITY_API_TOKEN) {
-      throw new Error('GRAVITY_API_TOKEN not configured');
+    // Require either GRAVITY_API_TOKEN or enable Playwright fallback
+    if (!process.env.GRAVITY_API_TOKEN && process.env.USE_PLAYWRIGHT !== 'true') {
+      throw new Error('GRAVITY_API_TOKEN not configured (or enable USE_PLAYWRIGHT=true)');
     }
 
     if (!process.env.GRAVITY_TWEET_LIMIT) {
@@ -100,39 +101,113 @@ const fetchTweets = async ({ keyword }) => {
 
     logger.info(`[Miner] Fetching tweets - Keyword: ${keyword}, Limit: ${tweetLimit}`);
 
-    // Run the Gravity API and get the results
-    logger.info(`[Miner] Starting Gravity API for tweets fetch...`);
+    // If an API token is configured, prefer Gravity API; otherwise use Playwright
     const items = await retryable(async () => {
-      const response = await retryFetch(config.MINER.X_TWEETS.GRAVITY_API_URL, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${process.env.GRAVITY_API_TOKEN}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          source: 'X',
-          keywords: [cleanKeyword],
-          limit: tweetLimit,
-          keyword_mode: config.MINER.X_TWEETS.GRAVITY_KEYWORD_MODE
-        })
-      });
+      if (process.env.GRAVITY_API_TOKEN) {
+        logger.info(`[Miner] Starting Gravity API for tweets fetch...`);
+        const response = await retryFetch(config.MINER.X_TWEETS.GRAVITY_API_URL, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${process.env.GRAVITY_API_TOKEN}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            source: 'X',
+            keywords: [cleanKeyword],
+            limit: tweetLimit,
+            keyword_mode: config.MINER.X_TWEETS.GRAVITY_KEYWORD_MODE
+          })
+        });
 
-      if (!response.ok) {
-        throw new Error(`Gravity API error: ${response.status} ${response.statusText}`);
+        if (!response.ok) {
+          throw new Error(`Gravity API error: ${response.status} ${response.statusText}`);
+        }
+
+        const result = await response.json();
+
+        if (result.status !== 'success') {
+          throw new Error(`Gravity API returned non-success status: ${result.status}`);
+        }
+
+        const parsedTweets = parseGravityResponse(result.data || []);
+        logger.info(`[Miner] Successfully fetched ${parsedTweets.length} tweets from Gravity API`);
+        return parsedTweets;
       }
 
-      const result = await response.json();
+      // Playwright fallback: scrape X search results
+      logger.info('[Miner] GRAVITY_API_TOKEN not configured — using Playwright fallback');
+      const { chromium } = await import('playwright');
 
-      // Check if the response is successful
-      if (result.status !== 'success') {
-        throw new Error(`Gravity API returned non-success status: ${result.status}`);
+      const cookiesPath = 'X_Cookies.json';
+      let cookies = null;
+      if (cookiesPath && fs.existsSync(cookiesPath)) {
+        try {
+          const raw = fs.readFileSync(cookiesPath, 'utf-8');
+          cookies = JSON.parse(raw);
+        } catch (err) {
+          logger.warn('[PlaywrightScraper] Failed to read cookies file:', err.message);
+        }
       }
 
-      // Parse and return the data
-      const parsedTweets = parseGravityResponse(result.data || []);
-      logger.info(`[Miner] Successfully fetched ${parsedTweets.length} tweets from Gravity API`);
+      const browser = await chromium.launch({ headless: true });
+      const context = await browser.newContext();
+      if (cookies && Array.isArray(cookies)) {
+        try { await context.addCookies(cookies); } catch (err) { logger.warn('[PlaywrightScraper] addCookies failed:', err.message); }
+      }
 
-      return parsedTweets;
+      const page = await context.newPage();
+      const searchUrl = `https://x.com/search?q=${encodeURIComponent(cleanKeyword)}&f=live`;
+      await page.goto(searchUrl, { timeout: 30000 });
+
+      try { await page.waitForSelector('article', { timeout: 10000 }); } catch (err) {}
+
+      let collected = [];
+      for (let i = 0; i < 6 && collected.length < tweetLimit; i++) {
+        const batch = await page.evaluate((limit) => {
+          const nodes = Array.from(document.querySelectorAll('article'));
+          return nodes.slice(0, limit).map(article => {
+            const textEl = article.querySelector('div[lang]');
+            const text = textEl ? textEl.innerText.trim() : (article.innerText || '').trim();
+            const anchor = article.querySelector('a[href*="/status/"]');
+            const uri = anchor ? anchor.href : null;
+            const idMatch = uri ? uri.match(/status\/(\d+)/) : null;
+            const id = idMatch ? idMatch[1] : null;
+            let username = null;
+            const userAnchor = article.querySelector('a[href*="/"]');
+            if (userAnchor) {
+              const href = userAnchor.getAttribute('href');
+              if (href) {
+                const parts = href.split('/').filter(Boolean);
+                username = parts[0] || null;
+              }
+            }
+            const displayName = username || null;
+            return {
+              tweet: { id },
+              user: { username, id: username ? `user:${username}` : null, display_name: displayName, followers_count: 0, following_count: 0, verified: false },
+              text,
+              datetime: new Date().toISOString(),
+              uri
+            };
+          });
+        }, tweetLimit - collected.length);
+
+        for (const it of batch) {
+          if (!collected.find(c => (c.tweet && it.tweet && c.tweet.id === it.tweet.id) || (c.uri && c.uri === it.uri))) {
+            collected.push(it);
+          }
+        }
+
+        if (collected.length >= tweetLimit) break;
+        await page.evaluate(() => window.scrollBy(0, window.innerHeight));
+        await page.waitForTimeout(1000);
+      }
+
+      await browser.close();
+
+      const parsed = parseGravityResponse(collected.slice(0, tweetLimit));
+      logger.info(`[Miner] Playwright fallback fetched ${parsed.length} tweets`);
+      return parsed;
     }, 10);
 
     // Return structured response with tweets
